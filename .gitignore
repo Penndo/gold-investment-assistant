@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+logs/*.log
+logs/*.md
+!logs/.gitkeep
+data/watchlist.json
+data/reference_scope.json
+config.yaml

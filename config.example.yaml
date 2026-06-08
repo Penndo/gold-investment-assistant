@@ -1,0 +1,32 @@
+decision:
+  mode: ai
+
+llm:
+  provider: deepseek
+  api_key: "YOUR_API_KEY_HERE"
+  base_url: "https://api.deepseek.com"
+  model: "deepseek-chat"
+  max_tokens: 800
+  temperature: 0.3
+  fallback_to_rules: true
+
+holdings:
+  symbol: "600489"
+  name: "中金黄金"
+  shares: 200
+  cost_price: 30.0
+
+benchmark:
+  index: "000001"
+  index_name: "上证指数"
+
+schedule:
+  reminders:
+    - time: "09:25"
+      session: morning
+    - time: "14:55"
+      session: close
+
+retry:
+  max_attempts: 3
+  delay_sec: 2

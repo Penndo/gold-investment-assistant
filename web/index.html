@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>投资 AI 助手</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="header">
+    <h1>投资 AI 助手</h1>
+    <p>添加多市场标的，由 DeepSeek 生成盘前 / 收盘建议</p>
+  </header>
+
+  <main class="layout">
+    <section class="panel panel-left">
+      <h2>添加标的</h2>
+      <form id="add-form" class="form">
+        <label>
+          类型
+          <select id="kind" name="kind">
+            <option value="stock">股票</option>
+            <option value="index">指数</option>
+          </select>
+        </label>
+
+        <label>
+          市场
+          <select id="market" name="market"></select>
+        </label>
+
+        <label>
+          代码
+          <input id="symbol" name="symbol" type="text" placeholder="如 600489 / ixic" required />
+        </label>
+
+        <label>
+          名称（可选）
+          <input id="display-name" name="display_name" type="text" placeholder="如 中金黄金" />
+        </label>
+
+        <div id="stock-fields">
+          <label>
+            成本价（可选）
+            <input id="cost-price" name="cost_price" type="number" step="0.01" min="0" placeholder="如 30" />
+          </label>
+          <label>
+            持仓股数（可选）
+            <input id="shares" name="shares" type="number" step="1" min="0" placeholder="如 200" />
+          </label>
+          <label>
+            参考大盘
+            <select id="ref-market" name="ref_market"></select>
+          </label>
+        </div>
+
+        <button type="submit" class="btn btn-primary">添加到列表</button>
+      </form>
+
+      <h2>我的标的</h2>
+      <ul id="watchlist" class="watchlist"></ul>
+
+      <div class="actions">
+        <label>
+          建议类型
+          <select id="session">
+            <option value="morning">盘前建议</option>
+            <option value="close">收盘建议</option>
+          </select>
+        </label>
+        <button id="fetch-advice" class="btn btn-accent">获取 AI 建议</button>
+      </div>
+    </section>
+
+    <section class="panel panel-right">
+      <h2>AI 建议</h2>
+      <div id="results" class="results">
+        <p class="placeholder">在左侧添加标的后，点击「获取 AI 建议」</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
