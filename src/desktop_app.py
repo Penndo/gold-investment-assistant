@@ -16,6 +16,7 @@ sys.path.insert(0, str(SRC_DIR))
 
 from ai_decision_engine import ai_advice_for_item  # noqa: E402
 from config_store import load_config, save_config  # noqa: E402
+from history_store import paginate_history, save_history_entry  # noqa: E402
 from main import ReminderDaemon, setup_logging  # noqa: E402
 from market_data import fetch_item_context  # noqa: E402
 from market_registry import MARKET_PRESETS, PRESET_BY_ID  # noqa: E402
@@ -357,7 +358,14 @@ class InvestmentDesktopApp:
         self.tree.pack(side=tk.LEFT, fill=tk.X, expand=True)
         tree_scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
-        ttk.Label(parent, text="AI 建议结果", font=("Microsoft YaHei UI", 11, "bold")).pack(anchor=tk.W)
+        result_header = ttk.Frame(parent)
+        result_header.pack(fill=tk.X, pady=(0, 4))
+        ttk.Label(result_header, text="AI 建议结果", font=("Microsoft YaHei UI", 11, "bold")).pack(side=tk.LEFT)
+        ttk.Button(
+            result_header,
+            text="📋 历史分析记录",
+            command=self._open_history_dialog,
+        ).pack(side=tk.RIGHT)
         self.result_text = scrolledtext.ScrolledText(
             parent,
             wrap=tk.WORD,
@@ -880,7 +888,9 @@ class InvestmentDesktopApp:
 
     def _fetch_worker(self, items: list[dict[str, Any]], session: str) -> None:
         try:
-            blocks = self._build_advice_blocks(items, session)
+            blocks, results = self._build_advice_blocks(items, session)
+            # 将结构化结果保存到历史记录
+            save_history_entry(results, session)
             self.root.after(0, lambda: self._on_fetch_done("\n".join(blocks), success=True))
         except Exception as exc:  # noqa: BLE001
             self.root.after(
@@ -888,9 +898,21 @@ class InvestmentDesktopApp:
                 lambda: self._on_fetch_done(f"分析失败：{exc}", success=False),
             )
 
-    def _build_advice_blocks(self, items: list[dict[str, Any]], session: str) -> list[str]:
+    def _build_advice_blocks(
+        self, items: list[dict[str, Any]], session: str
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        """构建分析结果文本块和结构化结果列表。
+
+        Args:
+            items: 待分析的标的列表。
+            session: 建议类型。
+
+        Returns:
+            (文本块列表, 结构化结果列表) 的元组。
+        """
         retry = self.config.get("retry", {"max_attempts": 3, "delay_sec": 2})
         blocks: list[str] = []
+        results: list[dict[str, Any]] = []
         total = len(items)
         for index, item in enumerate(items, start=1):
             name = item.get("display_name", item["symbol"])
@@ -918,6 +940,19 @@ class InvestmentDesktopApp:
                     f"[{index}/{total}] 已完成：{name}",
                 )
                 quote = ctx["primary"]
+                results.append({
+                    "item_id": item["id"],
+                    "title": decision.title,
+                    "action": decision.action,
+                    "reasons": decision.reasons,
+                    "quote": {
+                        "price": quote.price,
+                        "change_pct": quote.change_pct,
+                        "name": quote.name,
+                    },
+                    "fetched_at": ctx["fetched_at"],
+                    "error": None,
+                })
                 blocks.append("=" * 52)
                 blocks.append(decision.title)
                 blocks.append(f"现价：{quote.price:.2f}  涨跌幅：{quote.change_pct:+.2f}%")
@@ -931,17 +966,216 @@ class InvestmentDesktopApp:
                     base_step + 2,
                     f"[{index}/{total}] 失败：{name}",
                 )
+                results.append({
+                    "item_id": item["id"],
+                    "title": name,
+                    "action": "获取失败",
+                    "reasons": [str(exc)],
+                    "quote": None,
+                    "fetched_at": None,
+                    "error": str(exc),
+                })
                 blocks.append("=" * 52)
                 blocks.append(f"【失败】{name}")
                 blocks.append(str(exc))
                 blocks.append("")
-        return blocks
+        return blocks, results
 
     def _on_fetch_done(self, result: str, *, success: bool = True) -> None:
         self._set_result_text(result)
         self.fetch_btn.state(["!disabled"])
         self._finish_analysis_progress(success=success)
         self.status_var.set("分析完成" if success else "分析失败")
+
+    # ── 历史分析记录弹窗 ──────────────────────────────────────────
+
+    def _open_history_dialog(self) -> None:
+        """打开历史分析记录弹窗，分页展示历史 AI 建议结果。"""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("📋 历史分析记录")
+        dialog.geometry("860x680")
+        dialog.minsize(640, 480)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        self._center_toplevel(dialog, 860, 680)
+
+        # 头部
+        header = ttk.Frame(dialog, padding=(12, 10, 12, 8))
+        header.pack(fill=tk.X)
+        ttk.Label(
+            header, text="📋 历史分析记录",
+            font=("Microsoft YaHei UI", 12, "bold"),
+        ).pack(side=tk.LEFT)
+        ttk.Button(header, text="关闭", command=dialog.destroy).pack(side=tk.RIGHT)
+
+        ttk.Separator(dialog, orient=tk.HORIZONTAL).pack(fill=tk.X)
+
+        # 内容区域（可滚动的 Text）
+        body_frame = ttk.Frame(dialog)
+        body_frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=(8, 4))
+
+        history_text = tk.Text(
+            body_frame,
+            wrap=tk.WORD,
+            font=("Microsoft YaHei UI", 10),
+            padx=10,
+            pady=10,
+            state=tk.DISABLED,
+        )
+        history_scroll = ttk.Scrollbar(body_frame, orient=tk.VERTICAL, command=history_text.yview)
+        history_text.configure(yscrollcommand=history_scroll.set)
+        history_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        history_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # 底部：分页控件
+        footer = ttk.Frame(dialog, padding=(12, 4, 12, 10))
+        footer.pack(fill=tk.X)
+
+        # 将状态和控件挂在 dialog 上
+        dialog._history_text = history_text
+        dialog._page = 1
+        dialog._page_size = 100
+
+        pagination_frame = ttk.Frame(footer)
+        pagination_frame.pack(fill=tk.X)
+
+        dialog._page_info_var = tk.StringVar(value="")
+        ttk.Label(pagination_frame, textvariable=dialog._page_info_var).pack(side=tk.LEFT)
+
+        btn_frame = ttk.Frame(pagination_frame)
+        btn_frame.pack(side=tk.RIGHT)
+
+        ttk.Button(
+            btn_frame, text="‹ 上一页", width=10,
+            command=lambda: self._load_history_page(dialog, dialog._page - 1),
+        ).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(
+            btn_frame, text="下一页 ›", width=10,
+            command=lambda: self._load_history_page(dialog, dialog._page + 1),
+        ).pack(side=tk.LEFT, padx=(0, 4))
+
+        # 回到顶部按钮
+        back_top_btn = ttk.Button(
+            footer, text="↑ 回到顶部", width=12,
+            command=lambda: history_text.see("1.0"),
+        )
+        back_top_btn.pack(side=tk.RIGHT)
+
+        dialog._back_top_btn = back_top_btn
+        dialog._btn_frame = btn_frame
+
+        # 为分页按钮设置禁用态
+        dialog._update_pagination_buttons = lambda: self._update_history_pagination(dialog)
+
+        # 加载第一页
+        self._load_history_page(dialog, 1)
+
+    def _load_history_page(self, dialog: tk.Toplevel, page: int) -> None:
+        """加载指定页码的历史记录到弹窗文本区域。
+
+        Args:
+            dialog: 历史记录弹窗。
+            page: 要加载的页码（从 1 开始）。
+        """
+        total_pages = getattr(dialog, "_total_pages", 1)
+        if page < 1 or page > total_pages:
+            return
+
+        dialog._page = page
+        data = paginate_history(page=page, page_size=dialog._page_size)
+        dialog._total_pages = data["total_pages"]
+
+        text: tk.Text = dialog._history_text
+        text.configure(state=tk.NORMAL)
+        text.delete("1.0", tk.END)
+
+        if not data["items"]:
+            text.insert(tk.END, "暂无历史分析记录。\n\n在获取 AI 建议后，结果会自动保存到历史记录中。")
+        else:
+            for entry in data["items"]:
+                ts = entry.get("timestamp", "")
+                if ts:
+                    try:
+                        from datetime import datetime as dt
+                        parsed = dt.fromisoformat(ts)
+                        ts_display = parsed.strftime("%Y-%m-%d %H:%M")
+                    except (ValueError, TypeError):
+                        ts_display = ts
+                else:
+                    ts_display = "未知时间"
+
+                session_label = "☀️ 盘前建议" if entry.get("session") == "morning" else "🌙 收盘建议"
+                if entry.get("session") == "current":
+                    session_label = "📊 当前时间"
+
+                text.insert(tk.END, f"━━━━ {ts_display}  {session_label} ━━━━\n\n")
+
+                for r in entry.get("results", []):
+                    title = r.get("title", "未知")
+                    action = r.get("action", "")
+                    error = r.get("error")
+
+                    if error:
+                        # 失败的标的：显示标题和错误信息
+                        text.insert(tk.END, f"  ✗ {title}\n")
+                        text.insert(tk.END, f"    获取失败：{error}\n\n")
+                        continue
+
+                    # 报价信息
+                    quote = r.get("quote")
+                    if quote and quote.get("name"):
+                        price = quote.get("price")
+                        pct = quote.get("change_pct") or 0
+                        price_str = f"{price:.2f}" if price is not None else "-"
+                        sign = "+" if pct >= 0 else ""
+                        text.insert(tk.END, f"  {quote['name']} {price_str}（{sign}{pct:.2f}%）\n")
+
+                    # 标的标题和建议
+                    text.insert(tk.END, f"  【{title}】\n")
+                    text.insert(tk.END, f"  建议：{action}\n")
+
+                    # 理由列表
+                    reasons = r.get("reasons", [])
+                    if reasons:
+                        text.insert(tk.END, "  理由：\n")
+                        for idx, reason in enumerate(reasons, start=1):
+                            text.insert(tk.END, f"    {idx}. {reason}\n")
+
+                    text.insert(tk.END, "\n")
+
+                text.insert(tk.END, "\n")
+
+        text.configure(state=tk.DISABLED)
+        # 滚动到顶部
+        text.see("1.0")
+        self._update_history_pagination(dialog)
+
+    def _update_history_pagination(self, dialog: tk.Toplevel) -> None:
+        """更新弹窗底部分页控件状态。
+
+        Args:
+            dialog: 历史记录弹窗。
+        """
+        page = dialog._page
+        total = getattr(dialog, "_total_pages", 1)
+        total_items = getattr(dialog, "_total_pages", 1)  # fallback, updated below
+        # 重新获取总条数信息
+        data = paginate_history(page=1, page_size=1)
+        total_items = data["total"]
+
+        dialog._page_info_var.set(
+            f"第 {page} / {total} 页（共 {total_items} 条记录）"
+        )
+
+        # 更新分页按钮状态
+        children = dialog._btn_frame.winfo_children()
+        if len(children) >= 2:
+            prev_btn = children[0]
+            next_btn = children[1]
+            prev_btn.state(["!disabled"] if page > 1 else ["disabled"])
+            next_btn.state(["!disabled"] if page < total else ["disabled"])
+
+    # ── 历史分析记录弹窗结束 ──────────────────────────────────────
 
     def _is_service_running(self) -> bool:
         return self._service_thread is not None and self._service_thread.is_alive()

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -17,6 +17,7 @@ PROJECT_ROOT = SRC_DIR.parent
 sys.path.insert(0, str(SRC_DIR))
 
 from ai_decision_engine import ai_advice_for_item  # noqa: E402
+from history_store import paginate_history, save_history_entry  # noqa: E402
 from market_data import fetch_item_context  # noqa: E402
 from market_registry import presets_for_api  # noqa: E402
 from watchlist import add_item, delete_item, load_watchlist  # noqa: E402
@@ -127,7 +128,28 @@ def api_advice(payload: AdviceRequest) -> dict[str, Any]:
                     "error": str(exc),
                 }
             )
+    # 将本次分析结果保存到历史记录
+    save_history_entry(results, payload.session)
+
     return {"session": payload.session, "results": results}
+
+
+@app.get("/api/advice/history")
+def api_advice_history(
+    page: int = Query(1, ge=1, description="页码，从 1 开始"),
+    page_size: int = Query(100, ge=1, le=200, description="每页条数，默认 100"),
+) -> dict[str, Any]:
+    """分页返回历史分析记录。
+
+    Args:
+        page: 页码（从 1 开始）。
+        page_size: 每页记录数（1-200，默认 100）。
+
+    Returns:
+        包含 items（当前页记录）、total（总条数）、page（当前页码）、
+        total_pages（总页数）的字典。
+    """
+    return paginate_history(page=page, page_size=page_size)
 
 
 if __name__ == "__main__":

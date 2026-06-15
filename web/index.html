@@ -73,11 +73,31 @@
     </section>
 
     <section class="panel panel-right">
-      <h2>AI 建议</h2>
+      <div class="panel-header-row">
+        <h2>AI 建议</h2>
+        <button id="open-history-btn" class="btn btn-history" title="查看历史分析记录">📋 历史分析记录</button>
+      </div>
       <div id="results" class="results">
         <p class="placeholder">在左侧添加标的后，点击「获取 AI 建议」</p>
       </div>
     </section>
+
+    <!-- 历史分析记录弹窗 -->
+    <div id="history-modal" class="modal-overlay" style="display:none">
+      <div class="modal-container">
+        <div class="modal-header">
+          <h2>📋 历史分析记录</h2>
+          <button id="close-history-btn" class="btn btn-close-modal" title="关闭">✕</button>
+        </div>
+        <div class="modal-body" id="history-modal-body">
+          <p class="placeholder">加载中…</p>
+        </div>
+        <div class="modal-footer">
+          <div class="pagination-controls" id="history-pagination"></div>
+        </div>
+      </div>
+      <button id="back-to-top-btn" class="btn btn-back-to-top" title="回到顶部" style="display:none">↑ 回到顶部</button>
+    </div>
   </main>
 
   <script src="/static/app.js"></script>
